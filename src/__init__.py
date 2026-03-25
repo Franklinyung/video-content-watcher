@@ -5,6 +5,7 @@
 
 from .config import Config, default_config
 from .extractor.audio_extractor import AudioExtractor
+from .extractor.comment_extractor import CommentExtractor, Comment
 from .transcription.whisper_client import WhisperClient
 from .analyzer.llm_analyzer import LLMAnalyzer
 from .output.report_generator import ReportGenerator
@@ -46,6 +47,8 @@ class VideoReaderMCP:
             audio_bitrate=self.config.audio_bitrate
         )
         
+        self.comment_extractor = CommentExtractor(max_comments=100)
+        
         self.whisper = WhisperClient(
             mode=whisper_mode or self.config.whisper_mode,
             api_key=whisper_api_key or self.config.whisper_api_key,
@@ -65,7 +68,8 @@ class VideoReaderMCP:
         self,
         video_url: str,
         generate_report: bool = True,
-        cleanup: bool = True
+        cleanup: bool = True,
+        extract_comments: bool = True
     ) -> dict:
         """
         处理视频URL
@@ -74,9 +78,10 @@ class VideoReaderMCP:
             video_url: 视频URL
             generate_report: 是否生成报告
             cleanup: 处理后是否清理临时文件
+            extract_comments: 是否提取评论/弹幕数据
             
         Returns:
-            包含audio_path, transcription, analysis, report的字典
+            包含audio_path, transcription, analysis, report, comments的字典
         """
         result = {"source_url": video_url}
         
@@ -84,22 +89,51 @@ class VideoReaderMCP:
         audio_path = self.audio_extractor.extract_from_url(video_url)
         result["audio_path"] = audio_path
         
+        # 2. 提取评论/弹幕（并行处理，不阻塞音频处理）
+        comments_data = []
+        comment_source = None
+        if extract_comments:
+            try:
+                comment_source, comments_data = self.comment_extractor.extract(video_url)
+                result["comment_source"] = comment_source
+                result["comments"] = [c.to_dict() for c in comments_data]
+                result["comment_count"] = len(comments_data)
+            except Exception as e:
+                # 评论提取失败不应影响主流程
+                import logging
+                logging.getLogger(__name__).warning(f"Comment extraction failed: {e}")
+        
         try:
-            # 2. 语音转写
+            # 3. 语音转写
             transcription = self.whisper.transcribe(audio_path)
             result["transcription"] = transcription
             result["transcription_length"] = len(transcription)
             
-            # 3. AI分析
-            analysis = self.analyzer.analyze(transcription)
+            # 4. AI分析（结合评论数据如果有）
+            if comments_data:
+                comments_text = self.comment_extractor.format_comments_for_analysis(
+                    comment_source, comments_data
+                )
+                analysis = self.analyzer.analyze_with_comments(transcription, comments_text)
+            else:
+                analysis = self.analyzer.analyze(transcription)
             result["analysis"] = analysis
             
-            # 4. 生成报告
+            # 5. 生成报告
             if generate_report:
+                # 格式化评论来源显示名称
+                display_source = None
+                if comment_source == "bilibili_danmaku":
+                    display_source = "B站弹幕"
+                elif comment_source == "youtube_comments":
+                    display_source = "YouTube评论"
+                
                 report = self.report_generator.generate(
                     analysis=analysis,
                     source_url=video_url,
-                    transcription_length=len(transcription)
+                    transcription_length=len(transcription),
+                    comment_source=display_source,
+                    comment_count=len(comments_data)
                 )
                 result["report"] = report
             
@@ -206,6 +240,8 @@ __all__ = [
     "VideoReaderMCP",
     "Config",
     "AudioExtractor",
+    "CommentExtractor",
+    "Comment",
     "WhisperClient",
     "LLMAnalyzer",
     "ReportGenerator"

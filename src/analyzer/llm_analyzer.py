@@ -19,6 +19,16 @@ class LLMAnalyzer:
 
 请用结构化的JSON格式输出分析结果。"""
 
+    SYSTEM_PROMPT_WITH_COMMENTS = """你是一个专业的视频内容分析师。你的任务是分析视频转写内容和观众评论/弹幕数据,提供:
+1. 核心内容摘要（结合视频内容和观众反馈）
+2. 主要观点和论据
+3. 观众热门评论/弹幕话题（从弹幕/评论中提取的热门话题和观众关注点）
+4. 正面评价(价值、亮点)
+5. 反面评价(问题、局限)
+6. 适合人群
+
+请用结构化的JSON格式输出分析结果。"""
+
     ANALYSIS_TEMPLATE = """请分析以下视频转写内容:
 
 {content}
@@ -26,6 +36,26 @@ class LLMAnalyzer:
 请提供JSON格式的分析结果,包含以下字段:
 - summary: 核心内容摘要(100字以内)
 - main_points: 主要观点列表
+- pros: 正面评价列表
+- cons: 反面评价列表
+- target_audience: 适合人群
+- key_takeaways: 关键要点列表
+
+请确保输出是有效的JSON格式。"""
+
+    ANALYSIS_TEMPLATE_WITH_COMMENTS = """请分析以下视频转写内容和观众评论/弹幕数据:
+
+=== 视频转写内容 ===
+{content}
+
+=== 观众评论/弹幕 ===
+{comments}
+
+请提供JSON格式的分析结果,包含以下字段:
+- summary: 核心内容摘要(150字以内，结合视频内容和观众反应)
+- main_points: 主要观点列表
+- hot_topics: 观众热门评论/弹幕话题列表（从弹幕/评论中提取观众最关心的3-5个话题，每个话题带简要说明）
+- popular_comments: 精选热门评论/弹幕列表（5-8条有代表性的观众原话）
 - pros: 正面评价列表
 - cons: 反面评价列表
 - target_audience: 适合人群
@@ -221,3 +251,100 @@ class LLMAnalyzer:
         )
 
         return response.choices[0].message.content
+
+    def analyze_with_comments(self, text: str, comments_text: str, max_chars: int = 40000) -> dict:
+        """
+        分析视频转写内容，同时结合观众评论/弹幕数据
+
+        Args:
+            text: 视频转写文本
+            comments_text: 评论/弹幕文本
+            max_chars: 最大处理字符数
+
+        Returns:
+            分析结果字典
+        """
+        if not text or not text.strip():
+            raise ValueError("Empty text provided for analysis")
+
+        # 截断过长的文本
+        if len(text) > max_chars:
+            logger.warning(f"Transcription too long ({len(text)} chars), truncating to {max_chars}")
+            text = text[:max_chars]
+
+        # 限制评论文本长度
+        max_comments_chars = max_chars // 4  # 评论占总长度的1/4
+        if len(comments_text) > max_comments_chars:
+            logger.warning(f"Comments too long ({len(comments_text)} chars), truncating to {max_comments_chars}")
+            comments_text = comments_text[:max_comments_chars]
+
+        logger.info(f"Analyzing with comments: transcription ({len(text)} chars) + comments ({len(comments_text)} chars)")
+
+        if self.provider == "minimax":
+            return self._analyze_with_comments_minimax(text, comments_text)
+        else:
+            return self._analyze_with_comments_openai(text, comments_text)
+
+    def _analyze_with_comments_minimax(self, text: str, comments_text: str) -> dict:
+        """使用MiniMax API分析（带评论）"""
+        try:
+            import openai
+        except ImportError:
+            raise RuntimeError("openai package not installed. Run: pip install openai")
+
+        client = openai.OpenAI(
+            api_key=self.api_key,
+            base_url=self.base_url
+        )
+
+        response = client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": self.SYSTEM_PROMPT_WITH_COMMENTS},
+                {"role": "user", "content": self.ANALYSIS_TEMPLATE_WITH_COMMENTS.format(
+                    content=text, comments=comments_text
+                )}
+            ],
+            temperature=0.7
+        )
+
+        content = response.choices[0].message.content
+        logger.info("Analysis with comments complete")
+        
+        import json
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError as e:
+            logger.warning(f"JSON parse failed: {e}. Attempting recovery...")
+            return self._recover_json(content)
+
+    def _analyze_with_comments_openai(self, text: str, comments_text: str) -> dict:
+        """使用OpenAI API分析（带评论）"""
+        try:
+            import openai
+        except ImportError:
+            raise RuntimeError("openai package not installed. Run: pip install openai")
+
+        client = openai.OpenAI(api_key=self.api_key)
+
+        response = client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": self.SYSTEM_PROMPT_WITH_COMMENTS},
+                {"role": "user", "content": self.ANALYSIS_TEMPLATE_WITH_COMMENTS.format(
+                    content=text, comments=comments_text
+                )}
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.7
+        )
+
+        content = response.choices[0].message.content
+        logger.info("Analysis with comments complete")
+        
+        import json
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError as e:
+            logger.warning(f"JSON parse failed: {e}. Attempting recovery...")
+            return self._recover_json(content)

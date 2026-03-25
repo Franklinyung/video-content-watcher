@@ -25,7 +25,9 @@ class ReportGenerator:
         source_url: Optional[str] = None,
         video_title: Optional[str] = None,
         duration: Optional[str] = None,
-        transcription_length: int = 0
+        transcription_length: int = 0,
+        comment_source: Optional[str] = None,
+        comment_count: int = 0
     ) -> str:
         """
         生成结构化Markdown报告
@@ -36,6 +38,8 @@ class ReportGenerator:
             video_title: 视频标题
             duration: 视频时长
             transcription_length: 转写文本长度
+            comment_source: 评论来源（如"B站弹幕"、"YouTube评论"）
+            comment_count: 评论/弹幕数量
             
         Returns:
             Markdown格式的报告
@@ -51,11 +55,22 @@ class ReportGenerator:
         # 基本信息
         if source_url or video_title or duration:
             report += self._generate_basic_info(
-                source_url, video_title, duration, transcription_length
+                source_url, video_title, duration, transcription_length,
+                comment_source, comment_count
             )
         
         # 核心内容
         report += self._generate_summary(analysis.get("summary", ""))
+        
+        # 观众热门话题（如果有弹幕/评论数据）
+        if analysis.get("hot_topics"):
+            report += self._generate_hot_topics(analysis["hot_topics"])
+        
+        # 精选热门评论/弹幕
+        if analysis.get("popular_comments"):
+            report += self._generate_popular_comments(
+                analysis["popular_comments"], comment_source
+            )
         
         # 关键要点
         if analysis.get("key_takeaways"):
@@ -87,7 +102,9 @@ class ReportGenerator:
         source_url: Optional[str],
         video_title: Optional[str],
         duration: Optional[str],
-        transcription_length: int
+        transcription_length: int,
+        comment_source: Optional[str] = None,
+        comment_count: int = 0
     ) -> str:
         """生成基本信息部分"""
         info = "## 基本信息\n\n"
@@ -104,6 +121,9 @@ class ReportGenerator:
         if transcription_length:
             info += f"- **转写长度**: {transcription_length:,} 字符\n"
         
+        if comment_source and comment_count > 0:
+            info += f"- **{comment_source}**: {comment_count} 条\n"
+        
         info += "\n"
         return info
     
@@ -115,6 +135,40 @@ class ReportGenerator:
         return f"""## 核心内容摘要
 
 {summary}
+
+"""
+
+    def _generate_hot_topics(self, topics: Any) -> str:
+        """生成观众热门话题"""
+        if not topics:
+            return ""
+        
+        items = self._format_list(topics)
+        
+        return f"""## 🔥 观众热门话题
+
+{items}
+
+"""
+
+    def _generate_popular_comments(self, comments: Any, source_type: Optional[str]) -> str:
+        """生成精选热门评论/弹幕"""
+        if not comments:
+            return ""
+        
+        # 根据来源类型确定标题
+        if source_type == "bilibili_danmaku" or source_type == "B站弹幕":
+            title = "🎉 热门弹幕"
+        elif source_type == "youtube_comments" or source_type == "YouTube评论":
+            title = "💬 热门评论"
+        else:
+            title = "💬 热门观众反馈"
+        
+        items = self._format_list(comments)
+        
+        return f"""## {title}
+
+{items}
 
 """
     

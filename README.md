@@ -14,9 +14,10 @@
 
 - 🎬 **Multi-platform Support**: YouTube, Bilibili, and other online video URLs
 - 📁 **Local Files**: Supports mp4, avi, mkv and other formats
+- 💬 **Comment/Danmaku Extraction**: Auto-extracts Bilibili danmaku (弹幕) and YouTube comments
 - 🎙️ **Speech-to-Text**: Supports Whisper API or local model
-- 🤖 **AI Analysis**: Supports MiniMax or OpenAI API
-- 📝 **Structured Report**: Generates Markdown format analysis report
+- 🤖 **AI Analysis**: Supports MiniMax or OpenAI API, now integrates viewer comments for richer insights
+- 📝 **Structured Report**: Generates Markdown format analysis report with hot topics and popular comments
 
 ## Hardware Requirements
 
@@ -166,13 +167,51 @@ from video_reader_mcp import VideoReaderMCP
 # Initialize with local Whisper
 mcp = VideoReaderMCP(whisper_mode="local")
 
-# Process video URL
+# Process video URL (auto-extracts danmaku/comments)
 result = mcp.process_url("https://www.bilibili.com/video/BV1xx411c7mD")
 print(result["report"])
+
+# Disable comment extraction
+result = mcp.process_url("VIDEO_URL", extract_comments=False)
 
 # Process local file
 result = mcp.process_file("/path/to/video.mp4")
 print(result["report"])
+```
+
+### Sample Output with Comments
+
+```markdown
+# 视频内容分析报告
+
+> 生成时间: 2024-01-15 10:30
+
+## 基本信息
+
+- **来源**: https://www.bilibili.com/video/BVxxxxx
+- **转写长度**: 12,345 字符
+- **B站弹幕**: 100 条 🎉
+
+## 核心内容摘要
+
+这是一个央视农业频道的纪录片，讲述河南收割机手夫妻的故事...
+
+## 🔥 观众热门话题
+
+- 国产农机 vs 进口农机的优劣对比
+- 农村彩礼和结婚压力问题
+- 收割机手的工作辛苦程度
+
+## 🎉 热门弹幕
+
+- "国产农机加油啊"
+- "这就是生活"
+- "人民万岁"
+- "泪目了"
+- "路政赔钱"
+
+## 关键要点
+...
 ```
 
 ## Project Structure
@@ -183,13 +222,14 @@ video_reader_mcp/
 │   ├── __init__.py              # Main entry
 │   ├── config.py                # Configuration
 │   ├── extractor/
-│   │   └── audio_extractor.py   # Audio extraction
+│   │   ├── audio_extractor.py   # Audio extraction
+│   │   └── comment_extractor.py # Comment/danmaku extraction ⭐ NEW
 │   ├── transcription/
 │   │   └── whisper_client.py    # Speech-to-text
 │   ├── analyzer/
-│   │   └── llm_analyzer.py     # AI analysis
+│   │   └── llm_analyzer.py     # AI analysis (with comment support)
 │   └── output/
-│       └── report_generator.py  # Report generation
+│       └── report_generator.py  # Report generation (with hot topics)
 ├── tests/
 ├── .env                         # Environment variables (DO NOT COMMIT)
 ├── .env.example                  # Example .env template
@@ -244,9 +284,10 @@ MIT
 
 - 🎬 **多平台支持**: YouTube、B站等在线视频URL
 - 📁 **本地文件**: 支持 mp4, avi, mkv 等格式
+- 💬 **弹幕/评论提取**: 自动提取B站弹幕和YouTube评论
 - 🎙️ **语音转写**: 支持 Whisper API 或本地模型
-- 🤖 **AI分析**: 支持 MiniMax 或 OpenAI API
-- 📝 **结构化报告**: 生成 Markdown 格式分析报告
+- 🤖 **AI分析**: 支持 MiniMax 或 OpenAI API，结合观众评论生成更丰富分析
+- 📝 **结构化报告**: 生成 Markdown 格式分析报告，包含观众热门话题和精选评论
 
 ## 硬件要求
 
@@ -395,13 +436,51 @@ from video_reader_mcp import VideoReaderMCP
 # 使用本地Whisper初始化
 mcp = VideoReaderMCP(whisper_mode="local")
 
-# 处理视频URL
+# 处理视频URL（自动提取弹幕/评论）
 result = mcp.process_url("https://www.bilibili.com/video/BV1xx411c7mD")
 print(result["report"])
+
+# 禁用评论提取
+result = mcp.process_url("VIDEO_URL", extract_comments=False)
 
 # 处理本地文件
 result = mcp.process_file("/path/to/video.mp4")
 print(result["report"])
+```
+
+### 带弹幕/评论的示例输出
+
+```markdown
+# 视频内容分析报告
+
+> 生成时间: 2024-01-15 10:30
+
+## 基本信息
+
+- **来源**: https://www.bilibili.com/video/BVxxxxx
+- **转写长度**: 12,345 字符
+- **B站弹幕**: 100 条 🎉
+
+## 核心内容摘要
+
+这是一个央视农业频道的纪录片，讲述河南收割机手夫妻的故事...
+
+## 🔥 观众热门话题
+
+- 国产农机 vs 进口农机的优劣对比
+- 农村彩礼和结婚压力问题
+- 收割机手的工作辛苦程度
+
+## 🎉 热门弹幕
+
+- "国产农机加油啊"
+- "这就是生活"
+- "人民万岁"
+- "泪目了"
+- "路政赔钱"
+
+## 关键要点
+...
 ```
 
 ## 项目结构
@@ -412,13 +491,14 @@ video_reader_mcp/
 │   ├── __init__.py              # 主入口
 │   ├── config.py                # 配置管理
 │   ├── extractor/
-│   │   └── audio_extractor.py   # 音视频提取
+│   │   ├── audio_extractor.py   # 音视频提取
+│   │   └── comment_extractor.py # 弹幕/评论提取 ⭐ 新增
 │   ├── transcription/
 │   │   └── whisper_client.py    # 语音转写
 │   ├── analyzer/
-│   │   └── llm_analyzer.py     # AI分析
+│   │   └── llm_analyzer.py     # AI分析（支持弹幕/评论）
 │   └── output/
-│       └── report_generator.py  # 报告生成
+│       └── report_generator.py  # 报告生成（含热门话题）
 ├── tests/
 ├── .env                         # 环境变量（不要提交到git）
 ├── .env.example                  # .env 示例模板

@@ -53,7 +53,7 @@ temp/
 *.flac
 *.ogg
 *.wma
-output/
+/output/
 *.log
 
 # Environment

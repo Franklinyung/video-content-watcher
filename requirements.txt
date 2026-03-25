@@ -6,6 +6,9 @@ python-dotenv>=1.0.0
 # Optional: local whisper (uncomment if needed)
 # openai-whisper
 
+# Optional: better YouTube comment extraction
+# youtube-comment-downloader
+
 # Development
 pytest>=7.0.0
 pytest-asyncio>=0.21.0
