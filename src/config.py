@@ -16,14 +16,15 @@ class Config:
     """项目配置"""
     
     # Whisper 配置
-    whisper_mode: Literal["api", "local"] = os.getenv("WHISPER_MODE", "api")
+    # qwen=优先使用本地Qwen3-ASR服务(失败则回退到local), local=本地Whisper模型, api=OpenAI Whisper API
+    whisper_mode: Literal["api", "local", "qwen"] = os.getenv("WHISPER_MODE", "qwen")
     whisper_api_key: str = os.getenv("WHISPER_API_KEY", "")
     whisper_model_size: str = os.getenv("WHISPER_MODEL_SIZE", "base")
     
     # LLM 配置（MiniMax）
     llm_provider: Literal["minimax", "openai"] = os.getenv("LLM_PROVIDER", "minimax")
     minimax_api_key: str = os.getenv("MINIMAX_API_KEY", "")
-    llm_base_url: str = os.getenv("LLM_BASE_URL", "https://api.minimaxi.com/v1")
+    llm_base_url: str = os.getenv("LLM_BASE_URL", "https://api.minimaxi.com/anthropic")
     llm_model: str = os.getenv("LLM_MODEL", "MiniMax-M2.7")
     
     # 兼容性别名
@@ -52,7 +53,7 @@ class Config:
         """验证配置，返回错误列表"""
         errors = []
         
-        # Whisper API mode requires API key
+        # Whisper API mode requires API key (qwen and local don't)
         if self.whisper_mode == "api" and not self.whisper_api_key:
             errors.append("WHISPER_API_KEY is required when WHISPER_MODE=api")
         

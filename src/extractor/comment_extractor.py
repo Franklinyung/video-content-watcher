@@ -72,7 +72,7 @@ class CommentExtractor:
     
     def _extract_bilibili_danmaku(self, url: str) -> List[Comment]:
         """
-        提取B站视频弹幕
+        提取B站视频弹幕（使用新的protobuf API）
         
         Args:
             url: B站视频URL
@@ -90,43 +90,43 @@ class CommentExtractor:
             bvid = bv_match.group(0)
             logger.info(f"Extracting danmaku for BVID: {bvid}")
             
-            # 获取视频信息，提取cid
-            cid = self._get_bilibili_cid(bvid)
-            if not cid:
-                logger.warning(f"Could not get CID for {bvid}")
+            # 获取视频信息，提取cid和弹幕分片数
+            video_info = self._get_bilibili_video_info(bvid)
+            if not video_info or not video_info.get('cid'):
+                logger.warning(f"Could not get video info for {bvid}")
                 return []
             
-            # 获取弹幕
-            danmaku_url = f"https://api.bilibili.com/x/v1/dm/list.so?oid={cid}"
+            cid = video_info['cid']
+            duration = video_info.get('duration', 0)
             
-            req = urllib.request.Request(
-                danmaku_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                    "Referer": "https://www.bilibili.com/"
-                }
-            )
+            # 计算需要的分片数（每6分钟一个分片）
+            segment_count = max(1, int(duration / 360) + 1)
+            logger.info(f"Video duration: {duration}s, fetching {segment_count} segment(s)")
             
-            with urllib.request.urlopen(req, timeout=30) as response:
-                # B站弹幕API返回的是XML格式
-                xml_content = response.read()
-                
-                # 解析XML
-                return self._parse_bilibili_danmaku_xml(xml_content)
+            # 获取所有分片的弹幕
+            all_comments = []
+            for segment_index in range(1, segment_count + 1):
+                comments = self._fetch_bilibili_danmaku_segment(cid, segment_index)
+                all_comments.extend(comments)
+                if len(all_comments) >= self.max_comments:
+                    break
+            
+            logger.info(f"Extracted {len(all_comments)} danmaku comments")
+            return all_comments[:self.max_comments]
                 
         except Exception as e:
             logger.error(f"Failed to extract Bilibili danmaku: {e}")
             return []
     
-    def _get_bilibili_cid(self, bvid: str) -> Optional[str]:
+    def _get_bilibili_video_info(self, bvid: str) -> Optional[dict]:
         """
-        获取B站视频的CID
+        获取B站视频信息（包含cid和时长）
         
         Args:
             bvid: BV号
             
         Returns:
-            CID字符串或None
+            视频信息字典或None
         """
         try:
             api_url = f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}"
@@ -142,79 +142,317 @@ class CommentExtractor:
             with urllib.request.urlopen(req, timeout=30) as response:
                 data = json.loads(response.read().decode('utf-8'))
                 if data.get('code') == 0:
-                    # 获取第一个分P的cid
-                    cid = data['data'].get('cid')
-                    if cid:
-                        return str(cid)
+                    video_data = data['data']
+                    cid = video_data.get('cid')
+                    duration = video_data.get('duration', 0)
+                    
                     # 如果是多P视频，获取第一P
-                    pages = data['data'].get('pages', [])
-                    if pages:
-                        return str(pages[0].get('cid'))
+                    if not cid and video_data.get('pages'):
+                        pages = video_data['pages']
+                        if pages:
+                            cid = pages[0].get('cid')
+                            duration = pages[0].get('duration', 0)
+                    
+                    return {
+                        'cid': str(cid) if cid else None,
+                        'duration': duration,
+                        'title': video_data.get('title', ''),
+                        'bvid': bvid
+                    }
                 return None
                 
         except Exception as e:
-            logger.error(f"Failed to get CID for {bvid}: {e}")
+            logger.error(f"Failed to get video info for {bvid}: {e}")
             return None
     
-    def _parse_bilibili_danmaku_xml(self, xml_content: bytes) -> List[Comment]:
+    def _fetch_bilibili_danmaku_segment(self, cid: str, segment_index: int = 1) -> List[Comment]:
         """
-        解析B站弹幕XML
+        获取B站弹幕分片（新的protobuf格式）
         
         Args:
-            xml_content: XML字节内容
+            cid: 视频CID
+            segment_index: 分片索引（从1开始，每6分钟一个分片）
             
         Returns:
             弹幕列表
         """
+        try:
+            # 使用新的protobuf API
+            danmaku_url = f"https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid={cid}&pid={cid}&segment_index={segment_index}"
+            
+            req = urllib.request.Request(
+                danmaku_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    "Referer": "https://www.bilibili.com/",
+                    "Accept": "*/*",
+                    "Accept-Encoding": "gzip, deflate, br",
+                }
+            )
+            
+            with urllib.request.urlopen(req, timeout=30) as response:
+                data = response.read()
+                
+                # 解压gzip
+                if data.startswith(b'\x1f\x8b'):
+                    import gzip
+                    data = gzip.decompress(data)
+                
+                # 解析protobuf
+                return self._parse_bilibili_protobuf(data)
+                
+        except Exception as e:
+            logger.error(f"Failed to fetch danmaku segment {segment_index}: {e}")
+            return []
+    
+    def _parse_bilibili_protobuf(self, data: bytes) -> List[Comment]:
+        """
+        解析B站弹幕protobuf格式
+        
+        B站使用简单的protobuf格式，包含elem列表
+        每个elem包含：id, progress(时间), mode, fontsize, color, midHash, content, ctime, weight
+        """
         comments = []
         
         try:
-            # B站返回的XML可能包含BOM，需要处理
-            if xml_content.startswith(b'\xef\xbb\xbf'):
-                xml_content = xml_content[3:]
+            # 使用简易方式解析（不依赖.proto文件）
+            # B站弹幕proto格式相对固定，可以使用正则或简单解析
             
-            # 尝试多种编码
-            for encoding in ['utf-8', 'gbk', 'gb2312', 'latin-1']:
-                try:
-                    xml_str = xml_content.decode(encoding)
-                    break
-                except UnicodeDecodeError:
-                    continue
-            else:
-                xml_str = xml_content.decode('utf-8', errors='ignore')
+            # 方法1: 尝试使用bilibili-api-python或其他库
+            # 方法2: 简易解析
             
-            root = ET.fromstring(xml_str)
+            # 先尝试使用protobuf库解析
+            try:
+                from google.protobuf import descriptor_pb2
+                # 尝试解析为通用的proto格式
+                comments = self._parse_protobuf_simple(data)
+                if comments:
+                    return comments
+            except Exception as e:
+                logger.debug(f"Standard protobuf parse failed: {e}")
             
-            for d in root.findall('.//d'):
-                text = d.text or ""
-                if not text.strip():
-                    continue
-                
-                # 解析属性 p="时间,模式,字体大小,颜色,时间戳,弹幕池,用户ID,rowID"
-                p_attr = d.get('p', '')
-                attrs = p_attr.split(',') if p_attr else []
-                
-                timestamp = None
-                if len(attrs) >= 5:
-                    try:
-                        timestamp = int(attrs[4])
-                    except ValueError:
-                        pass
-                
-                comments.append(Comment(
-                    text=text.strip(),
-                    timestamp=timestamp
-                ))
-                
-                if len(comments) >= self.max_comments:
-                    break
-            
-            logger.info(f"Extracted {len(comments)} danmaku comments")
+            # 备用：直接提取文本内容（bilibili的proto中content是明文UTF-8）
+            comments = self._extract_text_from_protobuf(data)
             return comments
             
         except Exception as e:
-            logger.error(f"Failed to parse danmaku XML: {e}")
+            logger.error(f"Failed to parse protobuf: {e}")
             return []
+    
+    def _parse_protobuf_simple(self, data: bytes) -> List[Comment]:
+        """
+        简易protobuf解析器 - 专门处理B站弹幕格式
+        """
+        comments = []
+        
+        # B站 DmWebViewReply 格式的字段标签
+        # 1: elems (DmElem数组)
+        # DmElem包含: id(1), progress(2), mode(3), fontsize(4), color(5), midHash(6), content(7), ctime(8), weight(9)
+        
+        try:
+            # 跳过消息头，查找elem数组
+            # 通常是字段1 (0x0a = 1 << 3 | 2)，后面跟着长度
+            idx = 0
+            
+            while idx < len(data):
+                # 读取标签和类型
+                if idx >= len(data):
+                    break
+                    
+                tag = data[idx]
+                idx += 1
+                
+                # 字段1 (elems)，类型2 (长度分隔)
+                if tag == 0x0a:  # field 1, type 2
+                    # 读取长度
+                    length, idx = self._read_varint(data, idx)
+                    if idx + length > len(data):
+                        break
+                    
+                    elem_data = data[idx:idx + length]
+                    idx += length
+                    
+                    # 解析elem
+                    comment = self._parse_dm_elem(elem_data)
+                    if comment and comment.text:
+                        # 过滤无效弹幕
+                        if self._is_valid_danmaku(comment.text):
+                            comments.append(comment)
+                            if len(comments) >= self.max_comments:
+                                break
+                else:
+                    # 跳过其他字段
+                    wire_type = tag & 0x07
+                    if wire_type == 0:  # varint
+                        _, idx = self._read_varint(data, idx)
+                    elif wire_type == 2:  # length-delimited
+                        length, idx = self._read_varint(data, idx)
+                        idx += length
+                    elif wire_type == 5:  # fixed32
+                        idx += 4
+                    elif wire_type == 1:  # fixed64
+                        idx += 8
+                    else:
+                        break
+            
+            return comments
+            
+        except Exception as e:
+            logger.debug(f"Simple protobuf parse failed: {e}")
+            return []
+    
+    def _read_varint(self, data: bytes, idx: int) -> tuple:
+        """读取protobuf varint编码的整数"""
+        result = 0
+        shift = 0
+        while idx < len(data):
+            byte = data[idx]
+            idx += 1
+            result |= (byte & 0x7f) << shift
+            if not (byte & 0x80):
+                break
+            shift += 7
+        return result, idx
+    
+    def _parse_dm_elem(self, data: bytes) -> Optional[Comment]:
+        """解析单个弹幕elem"""
+        content = None
+        progress = None
+        
+        idx = 0
+        while idx < len(data):
+            if idx >= len(data):
+                break
+            
+            tag = data[idx]
+            idx += 1
+            
+            field_num = tag >> 3
+            wire_type = tag & 0x07
+            
+            if wire_type == 0:  # varint
+                value, idx = self._read_varint(data, idx)
+                if field_num == 2:  # progress (时间)
+                    progress = value
+            elif wire_type == 2:  # length-delimited
+                length, idx = self._read_varint(data, idx)
+                if idx + length > len(data):
+                    break
+                field_data = data[idx:idx + length]
+                idx += length
+                
+                if field_num == 7:  # content (弹幕内容)
+                    try:
+                        content = field_data.decode('utf-8')
+                    except:
+                        pass
+            elif wire_type == 5:  # fixed32
+                idx += 4
+            elif wire_type == 1:  # fixed64
+                idx += 8
+            else:
+                break
+        
+        if content:
+            return Comment(text=content, timestamp=progress)
+        return None
+    
+    def _extract_text_from_protobuf(self, data: bytes) -> List[Comment]:
+        """
+        备用方法：从protobuf数据中直接提取UTF-8文本
+        B站的弹幕内容是以UTF-8编码存储的
+        """
+        comments = []
+        
+        # 查找所有看起来像UTF-8的字符串
+        idx = 0
+        while idx < len(data):
+            # 查找长度字段（通常是0x0a = 字段1，类型2）
+            if idx < len(data) - 1 and data[idx] == 0x0a:
+                # 读取长度
+                length_pos = idx + 1
+                length, new_pos = self._read_varint(data, length_pos)
+                
+                if new_pos + length <= len(data) and 1 < length < 500:
+                    elem_data = data[new_pos:new_pos + length]
+                    
+                    # 在elem中查找content字段（标签0x3a = 字段7，类型2）
+                    content = self._find_content_in_elem(elem_data)
+                    if content:
+                        # 过滤无效弹幕
+                        if self._is_valid_danmaku(content):
+                            comments.append(Comment(text=content))
+                            if len(comments) >= self.max_comments:
+                                break
+                
+                idx = new_pos + length if new_pos + length > idx else idx + 1
+            else:
+                idx += 1
+        
+        return comments
+    
+    def _find_content_in_elem(self, elem_data: bytes) -> Optional[str]:
+        """在elem数据中查找content字段"""
+        idx = 0
+        while idx < len(elem_data) - 1:
+            # 字段7的标签：7 << 3 | 2 = 0x3a
+            if elem_data[idx] == 0x3a:
+                length_pos = idx + 1
+                length, new_pos = self._read_varint(elem_data, length_pos)
+                
+                if new_pos + length <= len(elem_data) and 0 < length < 500:
+                    try:
+                        content = elem_data[new_pos:new_pos + length].decode('utf-8')
+                        return content
+                    except:
+                        pass
+                idx = new_pos + length if new_pos + length > idx else idx + 1
+            else:
+                idx += 1
+        return None
+    
+    def _is_valid_danmaku(self, text: str) -> bool:
+        """检查是否是有效的弹幕文本"""
+        if not text:
+            return False
+        
+        # 长度检查（1-150字符）
+        text_len = len(text)
+        if text_len < 1 or text_len > 150:
+            return False
+        
+        # 过滤JSON数组格式（高级弹幕配置）
+        if text.strip().startswith('[') and text.strip().endswith(']'):
+            return False
+        
+        # 过滤包含HTML标签的
+        if '<' in text and '>' in text:
+            return False
+        
+        # 过滤纯方块字符（图形弹幕）
+        block_chars = sum(1 for c in text if c == '█' or c == '■' or c == '□')
+        if block_chars / text_len > 0.3:
+            return False
+        
+        # 过滤包含过多转义序列的（如 /n）
+        if text.count('/n') > 2 or text.count('\\n') > 2:
+            return False
+        
+        # 过滤换行符过多的
+        if text.count('\n') > 2:
+            return False
+        
+        # 过滤包含大量数字和标点，但很少中文/英文的（可能是配置数据）
+        letter_chars = sum(1 for c in text if c.isalpha() or '\u4e00' <= c <= '\u9fff')
+        if letter_chars < 2 and text_len > 10:
+            return False
+        
+        # 有效的弹幕应该主要是可打印字符
+        printable_ratio = sum(1 for c in text if c.isprintable() or c.isspace()) / text_len
+        if printable_ratio < 0.8:
+            return False
+        
+        return True
     
     def _extract_youtube_comments(self, url: str) -> List[Comment]:
         """

@@ -1,539 +1,228 @@
-# Video Quick Reader MCP / 视频快速阅读MCP
+# Video Quick Reader / 视频快速阅读
 
-[English](#english) | [中文](#中文)
+**将长视频转写为文字，配合 AI 生成结构化分析报告。**
+
+支持 B站弹幕提取、本地/在线视频、GPU 加速转写。无需付费 API，纯本地运行。
 
 ---
 
-# English
-
-## Overview
-
-**Video Quick Reader MCP** is a tool that extracts core content from long videos and generates structured analysis reports, helping you quickly assess video value.
-
-## Features
-
-- 🎬 **Multi-platform Support**: YouTube, Bilibili, and other online video URLs
-- 📁 **Local Files**: Supports mp4, avi, mkv and other formats
-- 💬 **Comment/Danmaku Extraction**: Auto-extracts Bilibili danmaku (弹幕) and YouTube comments
-- 🎙️ **Speech-to-Text**: Supports Whisper API or local model
-- 🤖 **AI Analysis**: Supports MiniMax or OpenAI API, now integrates viewer comments for richer insights
-- 📝 **Structured Report**: Generates Markdown format analysis report with hot topics and popular comments
-
-## Hardware Requirements
-
-### Minimum Requirements / 最低配置
-| Component | Requirement |
-|-----------|-------------|
-| **CPU** | 2 cores |
-| **RAM** | 4 GB |
-| **Storage** | 2 GB free space |
-| **Network** | Stable internet connection (for online videos) |
-
-### Recommended Requirements / 推荐配置
-| Component | Requirement |
-|-----------|-------------|
-| **CPU** | 4+ cores |
-| **RAM** | 8+ GB |
-| **Storage** | 10 GB free space (for models) |
-| **Network** | 10 Mbps+ stable connection |
-
-### GPU Support (Optional) / GPU支持（可选）
-- **NVIDIA GPU**: CUDA 11.8+ with 4GB+ VRAM
-- Used for accelerated video processing with yt-dlp
-- Local Whisper inference runs faster with GPU
-
-## Software Requirements
-
-### Operating System / 操作系统
-- ✅ **Linux** (Ubuntu 20.04+, Debian 11+)
-- ✅ **macOS** (10.15+)
-- ✅ **Windows** (10/11 with WSL2)
-
-### Runtime / 运行环境
-- **Python**: 3.10 or higher
-- **Node.js**: 18+ (for some yt-dlp features)
-
-### Dependencies / 依赖
-
-#### Python Packages
-```bash
-pip install -r requirements.txt
-```
-
-Or install manually:
-```bash
-pip install openai>=1.0.0 yt-dlp>=2024.0.0 python-dotenv>=1.0.0
-pip install openai-whisper  # For local Whisper mode
-```
-
-#### System Packages / 系统包
-```bash
-# Ubuntu/Debian
-sudo apt update
-sudo apt install ffmpeg
-
-# macOS
-brew install ffmpeg
-
-# Windows (WSL2)
-sudo apt install ffmpeg
-```
-
-### External Services / 外部服务
-
-#### LLM API (Choose one) / LLM API（二选一）
-| Provider | Model | Signup |
-|----------|-------|--------|
-| **MiniMax** | MiniMax-Text-01, M2.7 | https://platform.minimax.chat |
-| **OpenAI** | GPT-4, GPT-4o-mini | https://platform.openai.com |
-
-#### Whisper Mode Options / Whisper模式选项
-
-**Option A: API Mode (Default) / API模式（默认）**
-- Requires: OpenAI API key
-- No local compute needed
-- Cost: Pay per minute of audio
-
-**Option B: Local Mode / 本地模式**
-- Requires: `openai-whisper` package
-- Downloads model automatically (~139MB for base model)
-- Free to use, no API cost
-
-## Installation
-
-```bash
-# Clone the repository
-git clone <repository-url>
-cd video-reader-mcp
-
-# Create virtual environment (recommended)
-python -m venv venv
-source venv/bin/activate  # Linux/macOS
-# venv\Scripts\activate  # Windows
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Install system packages
-# Ubuntu/Debian:
-sudo apt install ffmpeg
-
-# macOS:
-brew install ffmpeg
-```
-
-## Configuration
-
-### Option 1: Environment Variables (Recommended for CI/CD)
-
-```bash
-# Required / 必需
-export MINIMAX_API_KEY="your-api-key"
-export WHISPER_API_KEY="your-whisper-api-key"  # Only if WHISPER_MODE=api
-
-# Optional / 可选
-export LLM_BASE_URL="https://api.minimaxi.com/v1"
-export LLM_MODEL="MiniMax-M2.7"
-export WHISPER_MODE="api"  # "api" or "local"
-```
-
-### Option 2: .env File (Recommended for local development)
-
-Create a `.env` file in the project root. Two ways to configure API keys:
-
-```bash
-# Way A: Reference system environment variable (no key in file)
-# Copy .env.example to .env and fill in the ${VAR} placeholders
-MINIMAX_API_KEY=${MINIMAX_API_KEY}
-WHISPER_API_KEY=${WHISPER_API_KEY}
-
-# Way B: Direct value (for collaborators who want a quick setup)
-# MINIMAX_API_KEY=sk-xxxxxxxxxxxxxxxx
-# WHISPER_API_KEY=sk-xxxxxxxxxxxxxxxx
-
-# Optional / 可选
-LLM_BASE_URL=https://api.minimaxi.com/v1
-LLM_MODEL=MiniMax-M2.7
-WHISPER_MODE=api
-```
-
-> ⚠️ **Security Note**: If using `.env`, make sure it's in `.gitignore` and never commit API keys to version control.
-
-## Quick Start
-
-```python
-from video_reader_mcp import VideoReaderMCP
-
-# Initialize with local Whisper
-mcp = VideoReaderMCP(whisper_mode="local")
-
-# Process video URL (auto-extracts danmaku/comments)
-result = mcp.process_url("https://www.bilibili.com/video/BV1xx411c7mD")
-print(result["report"])
-
-# Disable comment extraction
-result = mcp.process_url("VIDEO_URL", extract_comments=False)
-
-# Process local file
-result = mcp.process_file("/path/to/video.mp4")
-print(result["report"])
-```
-
-### Sample Output with Comments
-
-```markdown
-# 视频内容分析报告
-
-> 生成时间: 2024-01-15 10:30
-
-## 基本信息
-
-- **来源**: https://www.bilibili.com/video/BVxxxxx
-- **转写长度**: 12,345 字符
-- **B站弹幕**: 100 条 🎉
-
-## 核心内容摘要
-
-这是一个央视农业频道的纪录片，讲述河南收割机手夫妻的故事...
-
-## 🔥 观众热门话题
-
-- 国产农机 vs 进口农机的优劣对比
-- 农村彩礼和结婚压力问题
-- 收割机手的工作辛苦程度
-
-## 🎉 热门弹幕
-
-- "国产农机加油啊"
-- "这就是生活"
-- "人民万岁"
-- "泪目了"
-- "路政赔钱"
-
-## 关键要点
-...
-```
-
-## Project Structure
+## 核心流程
 
 ```
-video_reader_mcp/
-├── src/
-│   ├── __init__.py              # Main entry
-│   ├── config.py                # Configuration
-│   ├── extractor/
-│   │   ├── audio_extractor.py   # Audio extraction
-│   │   └── comment_extractor.py # Comment/danmaku extraction ⭐ NEW
-│   ├── transcription/
-│   │   └── whisper_client.py    # Speech-to-text
-│   ├── analyzer/
-│   │   └── llm_analyzer.py     # AI analysis (with comment support)
-│   └── output/
-│       └── report_generator.py  # Report generation (with hot topics)
-├── tests/
-├── .env                         # Environment variables (DO NOT COMMIT)
-├── .env.example                  # Example .env template
-├── requirements.txt
-└── README.md
+视频URL/文件
+    ├── 音频提取（yt-dlp / ffmpeg）
+    ├── 语音转写（Qwen3-ASR → 本地 Whisper 回退）
+    └── 弹幕/评论提取（B站弹幕 / YouTube评论）
+            ↓
+      转写原文 + 弹幕
+            ↓
+      喂给 AI（ChatGPT / Claude / MiniMax...）生成报告
 ```
-
-## Troubleshooting
-
-### Common Issues
-
-1. **"No module named 'video_reader_mcp'"**
-   ```bash
-   export PYTHONPATH="${PYTHONPATH}:$(pwd)/src"
-   ```
-
-2. **"ffmpeg not found"**
-   ```bash
-   # Ubuntu/Debian
-   sudo apt install ffmpeg
-   
-   # macOS
-   brew install ffmpeg
-   ```
-
-3. **Whisper download slow**
-   - First run downloads ~139MB model
-   - Use a stable network connection
-
-4. **API errors**
-   - Check API key validity
-   - Check API quota/balance
-   - Verify base URL is correct
-
-5. **"MINIMAX_API_KEY is required"**
-   - Make sure the environment variable is set: `echo $MINIMAX_API_KEY`
-   - Or create a `.env` file with the key
-
-## License
-
-MIT
 
 ---
-
-# 中文
-
-## 概述
-
-**视频快速阅读MCP** 是一款将长视频快速提取核心内容、生成结构化分析报告的工具，帮助您快速判断视频价值。
 
 ## 功能特性
 
-- 🎬 **多平台支持**: YouTube、B站等在线视频URL
-- 📁 **本地文件**: 支持 mp4, avi, mkv 等格式
-- 💬 **弹幕/评论提取**: 自动提取B站弹幕和YouTube评论
-- 🎙️ **语音转写**: 支持 Whisper API 或本地模型
-- 🤖 **AI分析**: 支持 MiniMax 或 OpenAI API，结合观众评论生成更丰富分析
-- 📝 **结构化报告**: 生成 Markdown 格式分析报告，包含观众热门话题和精选评论
+- 🎬 **多平台支持**：B站、YouTube 等在线视频 URL
+- 📁 **本地文件**：支持 mp4 / mkv / avi 等格式
+- 💬 **弹幕提取**：自动提取 B站弹幕（BVID）、YouTube 评论
+- 🎙️ **语音转写**：Qwen3-ASR（默认，FunASR）→ 本地 Whisper 回退，GPU 加速
+- ⚡ **零 API 费用**：转写完全本地，无需调用任何付费 ASR API
+- 🔁 **自动回退**：Qwen3-ASR 不可用时自动切换本地 Whisper
+
+---
 
 ## 硬件要求
 
-### 最低配置
-| 组件 | 要求 |
+| 配置 | 要求 |
 |------|------|
-| **CPU** | 2核 |
-| **内存** | 4 GB |
-| **存储** | 2 GB 可用空间 |
-| **网络** | 稳定网络连接（处理在线视频时） |
+| GPU | NVIDIA GPU（CUDA），推荐 RTX 4090，4GB+ 显存 |
+| 内存 | 8GB+ |
+| 存储 | 10GB+（含模型） |
+| 系统 | Linux / macOS / WSL2 |
 
-### 推荐配置
-| 组件 | 要求 |
-|------|------|
-| **CPU** | 4核以上 |
-| **内存** | 8 GB以上 |
-| **存储** | 10 GB以上（用于存储模型） |
-| **网络** | 10 Mbps以上稳定连接 |
+**CPU 模式下 Whisper 仍可运行**，速度约为 GPU 的 1/10。
 
-### GPU支持（可选）
-- **NVIDIA显卡**: CUDA 11.8+ ，4GB+显存
-- 用于加速yt-dlp视频处理
-- 本地Whisper推理在GPU上运行更快
-
-## 软件要求
-
-### 操作系统
-- ✅ **Linux** (Ubuntu 20.04+, Debian 11+)
-- ✅ **macOS** (10.15+)
-- ✅ **Windows** (10/11 + WSL2)
-
-### 运行环境
-- **Python**: 3.10 或更高版本
-- **Node.js**: 18+ (部分yt-dlp功能需要)
-
-### 依赖
-
-#### Python包
-```bash
-pip install -r requirements.txt
-```
-
-或手动安装：
-```bash
-pip install openai>=1.0.0 yt-dlp>=2024.0.0 python-dotenv>=1.0.0
-pip install openai-whisper  # 本地Whisper模式
-```
-
-#### 系统包
-```bash
-# Ubuntu/Debian
-sudo apt update
-sudo apt install ffmpeg
-
-# macOS
-brew install ffmpeg
-
-# Windows (WSL2)
-sudo apt install ffmpeg
-```
-
-### 外部服务
-
-#### LLM API（二选一）
-| 提供商 | 模型 | 注册地址 |
-|--------|------|----------|
-| **MiniMax** | MiniMax-Text-01, M2.7 | https://platform.minimax.chat |
-| **OpenAI** | GPT-4, GPT-4o-mini | https://platform.openai.com |
-
-#### Whisper模式选项
-
-**模式A: API模式（默认）**
-- 需要：OpenAI API key
-- 无需本地算力
-- 费用：按音频时长计费
-
-**模式B: 本地模式**
-- 需要：`openai-whisper` 包
-- 自动下载模型（约139MB）
-- 免费使用，无API费用
-
-## 安装
-
-```bash
-# 克隆仓库
-git clone <仓库URL>
-cd video-reader-mcp
-
-# 创建虚拟环境（推荐）
-python -m venv venv
-source venv/bin/activate  # Linux/macOS
-# venv\Scripts\activate  # Windows
-
-# 安装依赖
-pip install -r requirements.txt
-
-# 安装系统包
-# Ubuntu/Debian:
-sudo apt install ffmpeg
-
-# macOS:
-brew install ffmpeg
-```
-
-## 配置
-
-### 方式一：环境变量（推荐用于 CI/CD）
-
-```bash
-# 必需
-export MINIMAX_API_KEY="your-api-key"
-export WHISPER_API_KEY="your-whisper-api-key"  # 仅 WHISPER_MODE=api 时需要
-
-# 可选
-export LLM_BASE_URL="https://api.minimaxi.com/v1"
-export LLM_MODEL="MiniMax-M2.7"
-export WHISPER_MODE="api"  # "api" 或 "local"
-```
-
-### 方式二：.env 文件（推荐用于本地开发）
-
-在项目根目录创建 `.env` 文件。支持两种配置方式：
-
-```bash
-# 方式A：引用系统环境变量（文件中不存储真实key）
-MINIMAX_API_KEY=${MINIMAX_API_KEY}
-WHISPER_API_KEY=${WHISPER_API_KEY}
-
-# 方式B：直接填写真实key（其他开发者快速上手用）
-# MINIMAX_API_KEY=sk-xxxxxxxxxxxxxxxx
-# WHISPER_API_KEY=sk-xxxxxxxxxxxxxxxx
-
-# 可选配置
-LLM_BASE_URL=https://api.minimaxi.com/v1
-LLM_MODEL=MiniMax-M2.7
-WHISPER_MODE=api
-```
-
-> ⚠️ **安全提示**：如果使用 `.env` 文件，请确保将其加入 `.gitignore`，**不要将 API Key 提交到版本控制系统**。
+---
 
 ## 快速开始
+
+### 1. 安装依赖
+
+```bash
+pip install -r requirements.txt
+
+# 系统依赖
+sudo apt install ffmpeg    # Ubuntu/Debian
+brew install ffmpeg        # macOS
+```
+
+### 2. 安装 Qwen3-ASR 服务（推荐）
+
+```bash
+# 克隆并启动 ASR 服务
+git clone https://github.com/your-repo/qwen3-asr-service.git
+cd qwen3-asr-service
+pip install -r requirements.txt
+bash start_service.sh
+```
+
+服务默认地址：`http://localhost:8002`
+
+### 3. 运行转写
+
+```bash
+# B站视频（自动提取音频 + 转写 + 弹幕）
+python scripts/video_reader.py "https://www.bilibili.com/video/BV1ETs8z4EPR/"
+
+# YouTube 视频
+python scripts/video_reader.py "https://www.youtube.com/watch?v=xxxxxx"
+
+# 本地文件
+python scripts/video_reader.py "/path/to/video.mp4"
+```
+
+输出示例：
+
+```
+📥 提取音频中...
+✅ 音频已提取: temp/421ea357d89a.mp3
+🎤 转写中（使用 GPU）...
+✅ 转写完成: 7499 字
+💬 提取弹幕中...
+✅ 弹幕已提取: 58 条
+
+============================================================
+【转写内容】
+============================================================
+[转写全文...]
+
+============================================================
+【弹幕/评论内容】
+============================================================
+[弹幕列表...]
+```
+
+### 4. 将转写结果喂给 AI 生成报告
+
+将【转写内容】和【弹幕内容】复制粘贴到你喜欢的 AI 对话里：
+
+> 请分析以下视频转写内容，参考弹幕反应，生成一份结构化报告，包括：核心内容摘要、观众热门话题（3-5个）、精选弹幕、优缺点评价、适合人群。
+
+---
+
+## 详细配置
+
+### 语音转写模式
+
+通过 `WHISPER_MODE` 环境变量选择：
+
+| 模式 | 说明 | 速度 | 费用 |
+|------|------|------|------|
+| `qwen`（默认）| Qwen3-ASR FastAPI 服务 | ~10x GPU | 免费 |
+| `local` | 本地 Whisper 模型 | ~10x GPU（RTX）| 免费 |
+| `api` | OpenAI Whisper API | 取决于 API | 付费 |
+
+**Qwen3-ASR 部署**：
+
+```bash
+# 安装 qwen3-asr-service（基于 FunASR）
+git clone https://github.com/your-repo/qwen3-asr-service.git
+cd qwen3-asr-service
+pip install -r requirements.txt
+bash start_service.sh
+
+# 可选：自定义服务地址
+export QWEN_ASR_BASE_URL=http://localhost:8002
+```
+
+**本地 Whisper**（当 Qwen3-ASR 不可用时回退）：
+
+```bash
+pip install openai-whisper torch
+# 首次运行自动下载模型（约 139MB，base 模型）
+```
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `WHISPER_MODE` | `qwen` | 转写模式：`qwen` / `local` / `api` |
+| `QWEN_ASR_BASE_URL` | `http://localhost:8002` | Qwen3-ASR 服务地址 |
+| `WHISPER_MODEL_SIZE` | `base` | Whisper 模型：`base` / `small` / `medium` |
+| `WHISPER_API_KEY` | — | OpenAI Whisper API Key（仅 api 模式）|
+
+### 作为 Python 模块使用
 
 ```python
 from video_reader_mcp import VideoReaderMCP
 
-# 使用本地Whisper初始化
-mcp = VideoReaderMCP(whisper_mode="local")
+mcp = VideoReaderMCP(whisper_mode="qwen")
 
-# 处理视频URL（自动提取弹幕/评论）
-result = mcp.process_url("https://www.bilibili.com/video/BV1xx411c7mD")
-print(result["report"])
+# 提取音频路径
+audio_path = mcp.audio_extractor.extract_from_url("https://...")
 
-# 禁用评论提取
-result = mcp.process_url("VIDEO_URL", extract_comments=False)
+# 转写
+transcript = mcp.whisper.transcribe(audio_path)
+print(f"转写完成: {len(transcript)} 字")
 
-# 处理本地文件
-result = mcp.process_file("/path/to/video.mp4")
-print(result["report"])
+# 弹幕
+_, comments = mcp.comment_extractor.extract("https://...")
+弹幕列表 = "\n".join([c.text for c in comments])
+
+# 清理
+mcp.audio_extractor.cleanup(audio_path)
 ```
 
-### 带弹幕/评论的示例输出
-
-```markdown
-# 视频内容分析报告
-
-> 生成时间: 2024-01-15 10:30
-
-## 基本信息
-
-- **来源**: https://www.bilibili.com/video/BVxxxxx
-- **转写长度**: 12,345 字符
-- **B站弹幕**: 100 条 🎉
-
-## 核心内容摘要
-
-这是一个央视农业频道的纪录片，讲述河南收割机手夫妻的故事...
-
-## 🔥 观众热门话题
-
-- 国产农机 vs 进口农机的优劣对比
-- 农村彩礼和结婚压力问题
-- 收割机手的工作辛苦程度
-
-## 🎉 热门弹幕
-
-- "国产农机加油啊"
-- "这就是生活"
-- "人民万岁"
-- "泪目了"
-- "路政赔钱"
-
-## 关键要点
-...
-```
+---
 
 ## 项目结构
 
 ```
-video_reader_mcp/
+video-reader/
 ├── src/
-│   ├── __init__.py              # 主入口
-│   ├── config.py                # 配置管理
+│   ├── __init__.py                 # VideoReaderMCP 主类
+│   ├── config.py                   # 配置管理
 │   ├── extractor/
-│   │   ├── audio_extractor.py   # 音视频提取
-│   │   └── comment_extractor.py # 弹幕/评论提取 ⭐ 新增
+│   │   ├── audio_extractor.py      # 音频提取（yt-dlp + ffmpeg）
+│   │   └── comment_extractor.py   # 弹幕/评论提取
 │   ├── transcription/
-│   │   └── whisper_client.py    # 语音转写
+│   │   └── whisper_client.py       # 语音转写（Qwen3-ASR + Whisper）
 │   ├── analyzer/
-│   │   └── llm_analyzer.py     # AI分析（支持弹幕/评论）
+│   │   └── llm_analyzer.py         # AI 分析（可选，未在默认流程中使用）
 │   └── output/
-│       └── report_generator.py  # 报告生成（含热门话题）
+│       └── report_generator.py     # 报告生成
+├── scripts/
+│   └── video_reader.py             # CLI 入口（转写模式）
 ├── tests/
-├── .env                         # 环境变量（不要提交到git）
-├── .env.example                  # .env 示例模板
 ├── requirements.txt
 └── README.md
 ```
 
-## 常见问题
+---
 
-1. **"No module named 'video_reader_mcp'"**
-   ```bash
-   export PYTHONPATH="${PYTHONPATH}:$(pwd)/src"
-   ```
+## 工作流程说明
 
-2. **"ffmpeg not found"**
-   ```bash
-   # Ubuntu/Debian
-   sudo apt install ffmpeg
-   
-   # macOS
-   brew install ffmpeg
-   ```
+### 为什么转写后不由程序自动生成报告？
 
-3. **Whisper下载慢**
-   - 首次运行需要下载约139MB模型
-   - 建议使用稳定网络连接
+生成报告需要调用 LLM API（MiniMax / OpenAI / Claude 等），涉及：
+- API 费用
+- 需配置有效的 API Key
+- 不同用户使用的 AI 服务不同
 
-4. **API错误**
-   - 检查API key有效性
-   - 检查API配额/余额
-   - 确认base URL正确
+因此本项目**专注于转写**，将原始内容输出，由你在自己的 AI 对话中生成报告，获得更大灵活性。
 
-5. **"MINIMAX_API_KEY is required"**
-   - 确认环境变量已设置：`echo $MINIMAX_API_KEY`
-   - 或创建包含 key 的 `.env` 文件
+---
+
+## 性能参考
+
+| 视频时长 | Qwen3-ASR（GPU）| 本地 Whisper RTX 4090 |
+|---------|-----------------|----------------------|
+| 20 分钟 | ~30 秒 | ~5 秒 |
+| 2.5 小时 | ~3 分钟 | ~5 分钟 |
+| 7 小时 | ~10 分钟 | ~15 分钟 |
+
+---
 
 ## License
 

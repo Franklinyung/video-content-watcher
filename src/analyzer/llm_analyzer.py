@@ -66,7 +66,7 @@ class LLMAnalyzer:
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.minimax.chat/v1",
+        base_url: str = "https://api.minimaxi.com/anthropic",
         model: str = "MiniMax-Text-01",
         provider: str = "minimax"
     ):
@@ -111,30 +111,41 @@ class LLMAnalyzer:
             return self._analyze_openai(text)
 
     def _analyze_minimax(self, text: str) -> dict:
-        """使用MiniMax API分析"""
-        try:
-            import openai
-        except ImportError:
-            raise RuntimeError("openai package not installed. Run: pip install openai")
+        """使用MiniMax Anthropic API分析"""
+        import httpx
 
-        client = openai.OpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url
-        )
-
-        # MiniMax不支持response_format参数,需要移除
-        response = client.chat.completions.create(
-            model=self.model,
-            messages=[
+        url = f"{self.base_url}/v1/messages"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+        }
+        payload = {
+            "model": self.model,
+            "max_tokens": 8192,
+            "messages": [
                 {"role": "system", "content": self.SYSTEM_PROMPT},
                 {"role": "user", "content": self.ANALYSIS_TEMPLATE.format(content=text)}
             ],
-            temperature=0.7
-        )
+            "temperature": 0.7,
+        }
 
-        content = response.choices[0].message.content
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+            response.raise_for_status()
+
+        data = response.json()
+        # Anthropic API returns content as a list of content blocks
+        content_blocks = data.get("content", [])
+        content = ""
+        for block in content_blocks:
+            if block.get("type") == "text":
+                content += block.get("text", "")
+            elif block.get("type") == "thinking":
+                pass  # skip thinking blocks
+
         logger.info("Analysis complete")
-        
+
         import json
         try:
             return json.loads(content)
@@ -286,31 +297,40 @@ class LLMAnalyzer:
             return self._analyze_with_comments_openai(text, comments_text)
 
     def _analyze_with_comments_minimax(self, text: str, comments_text: str) -> dict:
-        """使用MiniMax API分析（带评论）"""
-        try:
-            import openai
-        except ImportError:
-            raise RuntimeError("openai package not installed. Run: pip install openai")
+        """使用MiniMax Anthropic API分析（带评论）"""
+        import httpx
 
-        client = openai.OpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url
-        )
-
-        response = client.chat.completions.create(
-            model=self.model,
-            messages=[
+        url = f"{self.base_url}/v1/messages"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+        }
+        payload = {
+            "model": self.model,
+            "max_tokens": 8192,
+            "messages": [
                 {"role": "system", "content": self.SYSTEM_PROMPT_WITH_COMMENTS},
-                {"role": "user", "content": self.ANALYSIS_TEMPLATE_WITH_COMMENTS.format(
-                    content=text, comments=comments_text
-                )}
+                {"role": "user", "content": self.ANALYSIS_TEMPLATE_WITH_COMMENTS.format(content=text, comments=comments_text)}
             ],
-            temperature=0.7
-        )
+            "temperature": 0.7,
+        }
 
-        content = response.choices[0].message.content
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+            response.raise_for_status()
+
+        data = response.json()
+        content_blocks = data.get("content", [])
+        content = ""
+        for block in content_blocks:
+            if block.get("type") == "text":
+                content += block.get("text", "")
+            elif block.get("type") == "thinking":
+                pass  # skip thinking blocks
+
         logger.info("Analysis with comments complete")
-        
+
         import json
         try:
             return json.loads(content)

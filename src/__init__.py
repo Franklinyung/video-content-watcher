@@ -21,7 +21,7 @@ class VideoReaderMCP:
         whisper_api_key: str = None,
         whisper_model_size: str = "base",
         llm_api_key: str = None,
-        llm_base_url: str = "https://api.minimaxi.com/v1",
+        llm_base_url: str = "https://api.minimaxi.com/anthropic",
         llm_model: str = "MiniMax-M2.7",
         llm_provider: str = "minimax"
     ):
